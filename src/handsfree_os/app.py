@@ -15,7 +15,8 @@ def parser():
     p.add_argument("--sensitivity", type=float, default=35)
     p.add_argument("--deadzone", type=float, default=2)
     p.add_argument("--smoothing", type=float, default=0.12, help="平滑时间常数（秒）")
-    p.add_argument("--invert-x", action="store_true")
+    p.add_argument("--invert-x", action=argparse.BooleanOptionalAction, default=True,
+                   help="默认水平反转；--no-invert-x 恢复原方向")
     p.add_argument("--invert-y", action="store_true")
     p.add_argument("--seconds", type=float, default=0, help="限时运行；0 为不限时")
     p.add_argument("--headless", action="store_true", help="无窗口诊断，始终禁止鼠标移动")
