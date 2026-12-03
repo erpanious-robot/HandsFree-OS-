@@ -11,6 +11,7 @@
 ## 产品
 - [产品简介](product/PRODUCT_BRIEF.md)
 - [PRD 模板](product/PRD_TEMPLATE.md)
+- [HandsFree OS MVP 产品需求文档 V0.1（Draft）](product/PRD_MVP_V0.1.md)
 
 ## 技术
 - [系统架构总览](architecture/SYSTEM_OVERVIEW.md)
@@ -21,4 +22,4 @@
 - [Codex 工作流](ai/CODEX_WORKFLOW.md)
 - [AI 产品研发助手提示词](ai/PRODUCT_ASSISTANT_PROMPT.md)
 
-维护规则：文档必须区分已确认事实、待确认问题和建议。重大产品或技术决策记录决策人、日期、背景与后果。
+维护规则：文档必须区分已确认事实、待确认问题和建议。重大产品或技术决策记录决策人、日期、背景与后果.
