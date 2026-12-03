@@ -57,8 +57,7 @@ def main(argv=None):
         started = previous
         while not args.seconds or time.monotonic() - started < args.seconds:
             now = time.monotonic()
-            if camera.error:
-                raise RuntimeError(camera.error)
+            camera.raise_if_failed()
             sample = camera.read()
             pose, landmarks = None, []
             frame = np.zeros((480, 640, 3), dtype=np.uint8)
@@ -90,7 +89,8 @@ def main(argv=None):
                                     args.invert_x, args.invert_y)
             if point is not None and not args.headless:
                 # 帧龄和采集错误在发送前再次检查。
-                if camera.error or time.monotonic() - last_stamp > 0.25:
+                camera.raise_if_failed()
+                if time.monotonic() - last_stamp > 0.25:
                     controller.freeze()
                 else:
                     cursor.move(point)

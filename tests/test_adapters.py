@@ -13,6 +13,7 @@ class AdapterTests(unittest.TestCase):
         camera = Camera.__new__(Camera)
         camera.index = 0
         camera.stop = threading.Event()
+        camera.finished = threading.Event()
         camera.lock = threading.Lock()
         camera.latest = None
         camera.error = None
