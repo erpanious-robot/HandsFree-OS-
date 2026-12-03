@@ -1,0 +1,4 @@
+include requirements.txt
+include models/README.md
+include .python-version
+recursive-include docs *.md

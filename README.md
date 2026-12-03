@@ -42,3 +42,38 @@ HandsFree OS 是面向部分上肢活动受限人士的 Windows 电脑辅助交�
 5. 小步提交，优先可运行、可测试、可回滚。
 
 默认使用简体中文；代码、API、协议、库名和常见工程术语保留英文。
+
+## 运行头部追踪 PoC（Issue #4）
+
+Windows x64，CPython **3.12.10**；Python 3.15 不属于本次验证组合。在仓库根目录执行：
+
+```powershell
+py -3.12 -m venv .venv
+.venv\Scripts\python -m pip install -r requirements.txt
+.venv\Scripts\python -m pip install --no-deps -e .
+```
+
+按 [模型说明](models/README.md) 下载并核对模型，然后运行：
+
+```powershell
+.venv\Scripts\python -m handsfree_os.app --camera 0
+```
+
+- 预览窗口有焦点时，**C** 校准中立姿态并关闭控制，**M** 开启/关闭鼠标，**ESC** 或关闭窗口退出；终端 Ctrl+C 也可停止。
+- 启动默认关闭。自然正视摄像头按 C，再按 M。失脸或过期帧关闭控制并清除校准，恢复后需再次 C、M。
+- 滑块调节灵敏度、死区角度、平滑时间；命令行对应 `--sensitivity 35 --deadzone 2 --smoothing 0.12`。
+- 预览镜像，推理不镜像。先关闭鼠标确认姿态符号；方向不符合习惯时以 `--invert-x` / `--invert-y` 反转。真实四方向必须硬件验收，模拟测试不等于真人验证。
+- 只移动主屏幕内光标，每轴速度上限 1000 像素/秒；没有自动点击、拖动或键盘注入。
+- 帧仅在本地内存处理，不保存、不上传；应用不联网下载模型。
+- 开发原型需要物理键盘，不宣称可供无法使用键盘的用户独立使用。
+
+诊断模式始终禁止移动，不显示、不保存图像：
+
+```powershell
+.venv\Scripts\python -m handsfree_os.app --headless --seconds 10
+.venv\Scripts\python -m unittest discover -s tests -v
+.venv\Scripts\python -m pip install build==1.2.2.post1 setuptools==80.9.0 wheel==0.45.1
+.venv\Scripts\python -m build --no-isolation
+```
+
+实际环境、测试与硬件限制见 [验证记录](docs/testing/HEAD_TRACKING_POC_RESULTS.md)。

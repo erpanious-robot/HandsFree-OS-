@@ -50,7 +50,18 @@
 - 本地用户配置、配置导入导出
 - 多输入模式和个性化适配
 
-## 7. 参考资料
+## 7. Issue #4 实现说明
+
+`camera.py` 后台采集只保留最新帧；`vision.py` 使用官方 Tasks VIDEO 模式，单脸、0.6 置信阈值。
+由 canonical-to-observed face 变换矩阵经 SVD 去尺度后分解 Yaw/Pitch；不以脸部平移代替转头。
+姿态是通用模型下的近似，脸型、镜头畸变、遮挡和大角度影响精度，不是医学测量。
+`control.py` 按相对中立姿态产生速度，实施死区、指数时间平滑、速度限幅；`windows.py` 仅封装 GetCursorPos / SetCursorPos 并检查返回值。
+`app.py` 实施安全门：失脸、无效姿态、帧龄或处理间隔超过 250ms 时关闭控制且清除校准，须人工恢复。
+同步推理期间不发送移动；ESC 要等当前推理返回，驱动/推理卡死时需终端中断或结束进程，不能宣称硬实时停止。
+正常退出释放设备；驱动 read 永久阻塞时线程等待一秒后由进程退出回收资源。
+
+## 8. 参考资料
+
 - MediaPipe Python setup: https://developers.google.com/edge/mediapipe/solutions/setup_python
 - MediaPipe Face Landmarker: https://developers.google.com/edge/mediapipe/solutions/vision/face_landmarker
 - Microsoft SendInput: https://learn.microsoft.com/zh-cn/windows/win32/api/winuser/nf-winuser-sendinput
