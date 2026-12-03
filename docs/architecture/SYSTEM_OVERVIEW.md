@@ -1,29 +1,56 @@
 # HandsFree OS 系统架构总览
 
-- 状态：待产品定义与技术调研后填写
-- 版本：0.1
-
-目前没有足够信息确认产品形态、运行平台和技术栈。本文件不预设技术方案。
+- 状态：Proposed（候选架构，待技术 PoC 验证）
+- 版本：0.2
+- 更新日期：2026-12-03
 
 ## 1. 架构目标
-待确认：核心能力、性能目标、运行环境、可靠性要求、隐私边界与扩展需求。
+第一阶段验证：普通 Windows 电脑摄像头能够实时估计用户头部姿态，并将头部动作映射为鼠标光标移动。先建立最小可运行链路，再扩展点击、面部动作和虚拟键盘。
 
-## 2. 系统上下文
-待补充用户与外部系统、产品运行边界、输入输出、外部依赖、信任边界和数据流。
+## 2. 第一阶段数据流
 
-## 3. 组件视图
-| 组件 | 职责 | 输入 / 输出 | 技术选型 | 状态 |
-|---|---|---|---|---|
-| TBD | TBD | TBD | TBD | 未设计 |
+摄像头 → OpenCV 帧采集 → MediaPipe Face Landmarker → 头部姿态估计 → 个性化校准与映射 → 死区/平滑/限幅 → 安全控制开关 → Windows 鼠标输入
 
-## 4. 关键数据流
-待补充端到端主流程、异常流程、数据存储和生命周期。
+调试阶段显示摄像头画面、关键点、Yaw/Pitch、校准基准、控制状态和 FPS。第一版不保存摄像头帧。
 
-## 5. 技术选型记录
-每项关键选型需说明需求与约束、候选方案、评估维度、选择理由、代价与风险、重新评估条件。重大选型使用 ADR。
+## 3. 候选组件
 
-## 6. 安全与隐私
-待确认身份认证、授权、敏感数据、密钥管理、日志脱敏、传输与存储安全要求。
+| 组件 | 职责 | 候选技术 | 当前状态 |
+|---|---|---|---|
+| Camera | 摄像头枚举、采集、错误处理 | OpenCV VideoCapture | 待 PoC |
+| Face Tracking | 人脸关键点与 3D landmarks | MediaPipe Face Landmarker Tasks | 待 PoC |
+| Head Pose | 估计头部 Yaw / Pitch，相对中立姿态计算偏移 | MediaPipe landmarks、几何姿态估计 | 待 PoC |
+| Calibration | 记录用户中立姿态和控制范围 | Python、JSON | 待 PoC |
+| Cursor Mapping | 死区、灵敏度、平滑、屏幕坐标映射 | Python | 待 PoC |
+| Safety Gate | 控制启停、失脸冻结、边界限幅 | 状态机 | 待 PoC |
+| Windows Input | 移动鼠标，不点击 | Windows API / SendInput 或经验证的轻量封装 | 待 PoC |
+| Debug UI | 摄像头预览和参数叠加 | OpenCV 窗口；后续 PySide6 | 待 PoC |
 
-## 7. 可观测性与运维
-待确认日志、指标、追踪、崩溃报告、诊断方式、升级与回滚机制。
+## 4. 第一 PoC 安全边界
+- 启动时鼠标控制默认关闭。
+- 用户主动开启控制后才允许移动光标。
+- 第一 PoC 仅移动鼠标，不发送点击或键盘事件。
+- 提供明确的物理键盘停止/退出方式。
+- 人脸丢失或追踪质量不足时冻结光标，不沿用不可信坐标。
+- 光标坐标必须限制在屏幕边界内。
+- 摄像头帧仅在本地内存处理，不上传、不持久化。
+- 错误或异常时默认停止控制，而不是继续发送输入。
+
+## 5. 关键技术约束
+- 在 Windows x64 上验证 MediaPipe Python Tasks 的当前可用 wheel、Python 版本和依赖组合；将验证通过的版本固定到项目依赖文件。
+- Face Landmarker 需要本地模型文件。模型来源、许可、下载方式和校验值需记录；不要提交未经许可或来源不明的模型文件。
+- 需确认摄像头索引、分辨率、帧率、镜像显示与实际控制方向一致。
+- 头部姿态估计需区分相机画面中的脸部位置变化与真正的头部旋转；PoC 记录所用方法与限制。
+- Windows 输入注入需处理 API 返回值和失败状态，不得假设调用必然成功。
+
+## 6. 后续扩展（不属于第一 PoC）
+- Dwell Click 与可配置面部动作
+- 虚拟键盘、Windows 输入法兼容
+- PySide6 校准向导与设置界面
+- 本地用户配置、配置导入导出
+- 多输入模式和个性化适配
+
+## 7. 参考资料
+- MediaPipe Python setup: https://developers.google.com/edge/mediapipe/solutions/setup_python
+- MediaPipe Face Landmarker: https://developers.google.com/edge/mediapipe/solutions/vision/face_landmarker
+- Microsoft SendInput: https://learn.microsoft.com/zh-cn/windows/win32/api/winuser/nf-winuser-sendinput
