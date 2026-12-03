@@ -1,55 +1,44 @@
 # HandsFree OS
 
-HandsFree OS 的产品研发管理中心。这里集中维护产品定义、技术决策、研发规范、问题追踪与 AI 编程协作规则。
+HandsFree OS 是面向部分上肢活动受限人士的 Windows 电脑辅助交互软件项目。目标是通过摄像头识别用户能够自主控制的头部或面部动作，帮助用户完成鼠标和键盘操作。
 
-> 当前阶段：研发管理基础设施初始化。产品定位、目标用户、核心场景、技术栈与 MVP 尚未在本仓库中得到确认。任何文档都不得把未确认的假设写成既定事实。
+> 当前阶段：技术可行性验证与第一个 Windows 原型。产品方向已选定，用户需求与性能仍需在后续真实试用中验证。
 
 ## 从这里开始
 
 | 入口 | 用途 |
 |---|---|
 | [项目章程](docs/PROJECT_CHARTER.md) | 目标、边界、原则与当前状态 |
-| [产品简介](docs/product/PRODUCT_BRIEF.md) | 明确用户、问题、价值与使用场景 |
-| [PRD 模板](docs/product/PRD_TEMPLATE.md) | 将想法转成可验收需求 |
-| [系统架构](docs/architecture/SYSTEM_OVERVIEW.md) | 记录技术架构与关键约束 |
-| [研发路线图](docs/roadmap/ROADMAP.md) | 管理阶段目标与优先级 |
+| [产品简介](docs/product/PRODUCT_BRIEF.md) | 用户假设、核心场景与 MVP 范围 |
+| [MVP 产品需求文档](docs/product/PRD_MVP_V0.1.md) | 第一版需求与验收标准 |
+| [系统架构](docs/architecture/SYSTEM_OVERVIEW.md) | 候选技术架构与安全边界 |
+| [头部追踪 PoC 方案](docs/technical/HEAD_TRACKING_POC.md) | 第一个技术原型的任务和验收标准 |
+| [研发路线图](docs/roadmap/ROADMAP.md) | 阶段目标与优先级 |
 | [研发流程](docs/management/WORKFLOW.md) | Issue、分支、PR 与完成定义 |
-| [看板配置指南](docs/management/PROJECT_BOARD_SETUP.md) | GitHub Projects 字段与视图设置 |
-| [每日研发记录](docs/management/DAILY_LOG_TEMPLATE.md) | 记录进展、问题和下一步 |
-| [Bug 排查模板](docs/management/BUG_DIAGNOSIS_TEMPLATE.md) | 记录复现、证据、根因和回归验证 |
 | [Codex 工作规范](AGENTS.md) | Codex 在本仓库必须遵守的规则 |
-| [AI 研发工作流](docs/ai/CODEX_WORKFLOW.md) | 人与 AI 的协作步骤 |
-| [AI 产品研发助手](docs/ai/PRODUCT_ASSISTANT_PROMPT.md) | ChatGPT 产品研发助手提示词 |
 
-## 研发入口
+## 当前研发里程碑
 
-- 需求 / 功能建议：GitHub Issues，使用 Feature Request 模板。
-- Bug：GitHub Issues，使用 Bug Report 模板。
-- 研发任务：GitHub Issues，使用 Task 模板。
-- 代码变更：分支开发，通过 Pull Request 合并。
-- 项目知识：以本仓库 docs/ 中的文档为准。
+**M0：头部动作控制鼠标光标**
+1. 摄像头接入与实时画面
+2. 人脸关键点与头部姿态估计
+3. 中立姿态校准
+4. 死区、平滑和灵敏度调节
+5. 安全开关控制光标移动
 
-## 当前状态
+第一 PoC 只移动光标，不执行点击或键盘输入。
 
-- [x] 建立研发管理文档骨架
-- [x] 建立 Codex 仓库级协作规范
-- [x] 建立 Issue / Pull Request 模板
-- [x] 建立每日研发记录、Bug 排查模板和 AI 产品研发助手提示词
-- [x] 编写 GitHub Projects 看板配置方案
-- [ ] 在 GitHub 网页端创建 Project V2 看板并配置字段
-- [ ] 确认 HandsFree OS 的一句话产品定义
-- [ ] 确认首批目标用户与最高优先级场景
-- [ ] 定义 MVP 范围、验收标准与非目标
-- [ ] 根据确认后的需求制定技术架构与迭代计划
+## 协作方式
+- 需求、任务与 Bug：GitHub Issues。
+- 代码变更：功能分支开发，通过 Pull Request 合并。
+- Codex：先阅读 AGENTS.md 和相关文档，按 Issue 验收标准实现并测试。
+- 项目知识：以 docs/ 中的文档为准。
 
 ## 基本原则
+1. 先做最小可运行、可测试的核心链路。
+2. 未验证的用户与性能判断明确标记为假设。
+3. 摄像头数据默认本地处理，不上传、不保存原始画面。
+4. 追踪丢失或异常时停止控制。
+5. 小步提交，优先可运行、可测试、可回滚。
 
-1. 先验证真实问题，再扩大功能范围。
-2. 未确认的产品信息明确标记为 TBD，不自行脑补。
-3. 每项研发工作都应有目的、验收标准和验证记录。
-4. 小步提交，优先可运行、可测试、可回滚。
-5. 用户决策优先于 AI 推测；AI 可以提出建议，但不能替用户决定产品方向。
-
-## 文档语言
-
-默认中文；代码、API、协议、库名和常见工程术语保留英文。
+默认使用简体中文；代码、API、协议、库名和常见工程术语保留英文。
