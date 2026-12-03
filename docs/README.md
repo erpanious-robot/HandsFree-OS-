@@ -3,6 +3,9 @@
 ## 项目管理
 - [项目章程](PROJECT_CHARTER.md)
 - [研发工作流](management/WORKFLOW.md)
+- [GitHub Projects 看板配置](management/PROJECT_BOARD_SETUP.md)
+- [每日研发记录模板](management/DAILY_LOG_TEMPLATE.md)
+- [Bug 排查记录模板](management/BUG_DIAGNOSIS_TEMPLATE.md)
 - [研发路线图](roadmap/ROADMAP.md)
 
 ## 产品
@@ -16,5 +19,6 @@
 
 ## AI 研发
 - [Codex 工作流](ai/CODEX_WORKFLOW.md)
+- [AI 产品研发助手提示词](ai/PRODUCT_ASSISTANT_PROMPT.md)
 
 维护规则：文档必须区分已确认事实、待确认问题和建议。重大产品或技术决策记录决策人、日期、背景与后果。
