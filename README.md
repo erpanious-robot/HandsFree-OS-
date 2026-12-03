@@ -14,8 +14,12 @@ HandsFree OS 的产品研发管理中心。这里集中维护产品定义、技�
 | [系统架构](docs/architecture/SYSTEM_OVERVIEW.md) | 记录技术架构与关键约束 |
 | [研发路线图](docs/roadmap/ROADMAP.md) | 管理阶段目标与优先级 |
 | [研发流程](docs/management/WORKFLOW.md) | Issue、分支、PR 与完成定义 |
+| [看板配置指南](docs/management/PROJECT_BOARD_SETUP.md) | GitHub Projects 字段与视图设置 |
+| [每日研发记录](docs/management/DAILY_LOG_TEMPLATE.md) | 记录进展、问题和下一步 |
+| [Bug 排查模板](docs/management/BUG_DIAGNOSIS_TEMPLATE.md) | 记录复现、证据、根因和回归验证 |
 | [Codex 工作规范](AGENTS.md) | Codex 在本仓库必须遵守的规则 |
 | [AI 研发工作流](docs/ai/CODEX_WORKFLOW.md) | 人与 AI 的协作步骤 |
+| [AI 产品研发助手](docs/ai/PRODUCT_ASSISTANT_PROMPT.md) | ChatGPT 产品研发助手提示词 |
 
 ## 研发入口
 
@@ -30,6 +34,9 @@ HandsFree OS 的产品研发管理中心。这里集中维护产品定义、技�
 - [x] 建立研发管理文档骨架
 - [x] 建立 Codex 仓库级协作规范
 - [x] 建立 Issue / Pull Request 模板
+- [x] 建立每日研发记录、Bug 排查模板和 AI 产品研发助手提示词
+- [x] 编写 GitHub Projects 看板配置方案
+- [ ] 在 GitHub 网页端创建 Project V2 看板并配置字段
 - [ ] 确认 HandsFree OS 的一句话产品定义
 - [ ] 确认首批目标用户与最高优先级场景
 - [ ] 定义 MVP 范围、验收标准与非目标
