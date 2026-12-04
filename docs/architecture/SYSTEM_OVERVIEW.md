@@ -1,8 +1,8 @@
 # HandsFree OS 系统架构总览
 
 - 状态：Proposed（候选架构，待技术 PoC 验证）
-- 版本：0.2
-- 更新日期：2026-12-03
+- 版本：0.5
+- 更新日期：2026-12-04
 
 ## 1. 架构目标
 第一阶段验证：普通 Windows 电脑摄像头能够实时估计用户头部姿态，并将头部动作映射为鼠标光标移动。先建立最小可运行链路，再扩展点击、面部动作和虚拟键盘。
@@ -19,7 +19,7 @@
 |---|---|---|---|
 | Camera | 摄像头枚举、采集、错误处理 | OpenCV VideoCapture | 待 PoC |
 | Face Tracking | 人脸关键点与 3D landmarks | MediaPipe Face Landmarker Tasks | 待 PoC |
-| Head Pose | 估计头部 Yaw / Pitch，相对中立姿态计算偏移 | MediaPipe landmarks、几何姿态估计 | 待 PoC |
+| Head Pose | 估计头部 Yaw / Pitch，结合相邻有效帧时间计算角速度 | MediaPipe landmarks、几何姿态估计 | 待真人复验 |
 | Calibration | 记录用户中立姿态和控制范围 | Python、JSON | 待 PoC |
 | Cursor Mapping | 死区、灵敏度、平滑、屏幕坐标映射 | Python | 待 PoC |
 | Safety Gate | 控制启停、失脸冻结、边界限幅 | 状态机 | 待 PoC |
@@ -50,7 +50,27 @@
 - 本地用户配置、配置导入导出
 - 多输入模式和个性化适配
 
-## 7. 参考资料
+## 7. Issue #4 实现说明
+
+`camera.py` 后台采集只保留最新帧；`vision.py` 使用官方 Tasks VIDEO 模式，单脸、0.6 置信阈值。
+由 canonical-to-observed face 变换矩阵经 SVD 去尺度后分解 Yaw/Pitch；不以脸部平移代替转头。
+姿态是通用模型下的近似，脸型、镜头畸变、遮挡和大角度影响精度，不是医学测量。
+`control.py` 使用第三版 Motion-Gated Head Offset Control。omega=(当前角度-上一有效帧角度)/采集时间差（deg/s），逐轴决定运动门：关闭时abs(omega)>=启动阈值才开启，开启时abs(omega)<=停止阈值立即关闭，默认2/1deg/s。门控之外，offset=当前角度-中立角度；目标速度=sign(offset)×sensitivity×max(0,abs(offset)-offset_deadzone)，默认35px/s/deg与2度。角速度的符号不决定光标方向，因此从左偏位置返回中立时，只要还在左偏区域且门开着，仍向左移动。
+门关闭或进入偏角死区时，该轴速度、滤波和亚像素余量硬清零；门仍开启且离开死区才平滑目标速度。偏角穿越两侧时清旧方向滤波。X默认反转、Y不反转，单轴1000px/s限速、按帧间隔积分、主屏限幅不变。
+界面提供五个独立滑块，启动/停止阈值及偏角死区精度0.1；停止阈值必须低于启动阈值，GUI超限时限制到启动阈值减0.1并回显，CLI非法组合直接拒绝。噪声通过偏角死区和运动迟滞抑制；合成噪声测试不能保证真实摄像头抖动被完全过滤，阈值仍待真人调优。
+第四版增加独立Y增益、偏角死区、启动/停止门限，默认初始X增益×1.3、1.5度、1.5/0.8deg/s；X第三版配置完全不变，平滑共用。四个Y滑块精度0.1，之后X/Y独立配置。
+`tracking.py` 统一Pose、TrackingStatus及Yaw55/Pitch70度范围。`estimate_pose` 与Controller共用同一范围，Tracker.detect返回明确TrackingResult（status/pose/landmarks/detail）。无脸为FACE_NOT_FOUND，几何缺失/退化/非有限/关键点出画面为POSE_INVALID；只有可靠几何分解出的超范围姿态才为POSE_OUT_OF_RANGE。
+超限只pause并重置速度/余量/上一帧，保留neutral。恢复TRACKING_OK不自动启用，须M；首帧重建基线，不跨越超限区计算速度。FACE_NOT_FOUND及POSE_INVALID仍freeze并清neutral，不引入失脸宽限窗口。超限时C不记录无效姿态，也不丢弃旧校准。
+欧拉分解顺序仍为Rz*Ry*Rx；Yaw支持域远离±90度奇异点，Pitch支持域远离atan2的±180度分支。合成矩阵验证±55/±65/±70度及组合Yaw的连续性；支持域外/分支附近不接受控制，支持域内不可信跨帧跳变仍由300deg/s保护拒绝并归类POSE_INVALID。扩范围不等于MediaPipe在所有极端姿态下都可靠，置信阈值与几何校验未放松。
+`app.py` 在推理前处理无条件暂停/退出，在新结果后、移动前再处理排队按键。M 关闭不依赖人脸，开启要求新鲜有效人脸及校准；C 清除运动历史并关闭控制。暂停/恢复均重置上一帧姿态和时间，恢复首帧不移动。重复时间戳不重复推理或积分。
+失脸、无效姿态、帧龄超过 250ms、相邻有效帧间隔不在 1–250ms、时间倒退或角速度超过 300deg/s 时关闭控制且清除校准，须 C、M 人工恢复。`windows.py` 仍仅封装 GetCursorPos / SetCursorPos 并检查返回值。
+同步推理期间不发送移动；ESC 要等当前推理返回，驱动/推理卡死时需终端中断或结束进程，不能宣称硬实时停止。
+正常退出释放设备；驱动 read 永久阻塞时线程等待一秒后由进程退出回收资源。
+摄像头构造、驱动配置、取帧和释放均处理异常；失败会清空缓存并发布停止状态，线程结束信号用于识别意外退出。已获得的对象统一尝试释放，释放失败显式记录。构造内部或原生调用永久阻塞时无法由 Python 保证资源即时回收。
+新工作区包含中文路径，MediaPipe 0.10.21 原生路径读取失败；改用 Python Path.read_bytes 加载本地模型并传给官方 BaseOptions.model_asset_buffer，运行时不下载模型。
+
+## 8. 参考资料
+
 - MediaPipe Python setup: https://developers.google.com/edge/mediapipe/solutions/setup_python
 - MediaPipe Face Landmarker: https://developers.google.com/edge/mediapipe/solutions/vision/face_landmarker
 - Microsoft SendInput: https://learn.microsoft.com/zh-cn/windows/win32/api/winuser/nf-winuser-sendinput

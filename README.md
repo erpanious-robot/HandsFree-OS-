@@ -42,3 +42,46 @@ HandsFree OS 是面向部分上肢活动受限人士的 Windows 电脑辅助交�
 5. 小步提交，优先可运行、可测试、可回滚。
 
 默认使用简体中文；代码、API、协议、库名和常见工程术语保留英文。
+
+## 运行头部追踪 PoC（Issue #4）
+
+Windows x64，CPython **3.12.10**；Python 3.15 不属于本次验证组合。在仓库根目录执行：
+
+```powershell
+py -3.12 -m venv .venv
+.venv\Scripts\python -m pip install -r requirements.txt
+.venv\Scripts\python -m pip install --no-deps -e .
+```
+
+按 [模型说明](models/README.md) 下载并核对模型，然后运行：
+
+```powershell
+.venv\Scripts\python -m handsfree_os.app --camera 0
+```
+
+- 预览窗口有焦点时，**C** 校准中立姿态并关闭控制，**M** 开启/关闭鼠标，**ESC** 或关闭窗口退出；终端 Ctrl+C 也可停止。
+- 启动默认关闭。自然正视摄像头按 C，再按 M。失脸或过期帧关闭控制并清除校准，恢复后需再次 C、M。
+- 当前采用第三版 **Motion-Gated Head Offset Control**：相邻有效帧角速度只判断是否运动；鼠标速度由相对中立姿态的角度偏移决定。运动且超出偏角死区才移动，保持偏头不动会停止。偏在左侧时，向左转及从左侧返回都继续向左移动，进入中立死区则停止；右侧同理。
+- 五个参数均可在界面独立调节：`Cursor sensitivity`（速度灵敏度，默认35像素/秒/度）、`Offset DZ x0.1 deg`（偏角死区，默认2度）、`Motion start x0.1 deg/s`（启动阈值，默认2deg/s）、`Motion stop x0.1 deg/s`（停止阈值，默认1deg/s）及 `Smooth ms`（平滑，默认120ms）。带 x0.1 的滑块整数需除以10；停止阈值必须低于启动阈值，界面会将超限值限制到启动阈值减0.1deg/s。
+- 第四版保留上述X轴参数及第三版算法，新增四个独立Y滑块：`Y sensitivity x0.1` 默认45.5（启动时水平值×1.3）、`Y offset DZ x0.1 deg` 默认1.5度、`Y motion start x0.1 deg/s` 默认1.5deg/s、`Y motion stop x0.1 deg/s` 默认0.8deg/s。Y滑块均需除以10读取实际值；启动后调X不会连带改变Y，平滑时间共用。
+- CLI对应 `--vertical-sensitivity 45.5 --vertical-offset-deadzone 1.5 --vertical-motion-start-threshold 1.5 --vertical-motion-stop-threshold 0.8`。不提供vertical-sensitivity时按初始水平灵敏度×1.3计算。
+- 姿态支持范围现在独立为Yaw ±55°、Pitch ±70°。UI显示 `TRACKING_OK`、`POSE_OUT_OF_RANGE`、`POSE_INVALID` 或 `FACE_NOT_FOUND`；超限立即暂停但保留neutral，回到有效范围后须手动M恢复，不会自动移动。真正失脸、无效几何或旧帧仍清校准，须C、M。本版不增加失脸宽限窗口；无法可靠识别的极端姿态不会因放宽角度而被强行接受。
+- 命令行对应 `--sensitivity 35 --offset-deadzone 2 --motion-start-threshold 2 --motion-stop-threshold 1 --smoothing 0.12`；旧版 `--deadzone` 已由这些独立参数替代。阈值是待真人调优的初值，超过运动阈值的识别噪声仍可能误开门。
+- 每轴角速度降至停止阈值时，立即清空该轴滤波速度和亚像素余量，不产生惯性滑行。M 暂停同样清空全部运动历史；恢复后的首帧只建立基线，下一张不同时间戳的帧才可能移动。
+- 预览镜像，推理不镜像。**水平反转默认开启**，上方启动命令无需添加 `--invert-x`；用 `--no-invert-x` 恢复原水平方向。上下方向保持原行为，`--invert-y` 仍为可选反转。保留 `--invert-x` 兼容已有启动命令。
+- 用户反馈第一版易远移但保持偏头会持续移动，第二版停得住但慢小动作难触发。第三版保留已验证的方向符号，混合算法的慢动、返回动作和静止噪声仍须真人复验，不能由前两版结果推断已通过。
+- 用户反馈旧版 M 暂停无效。本版在每轮推理前和推理后、鼠标移动前读取按键；即使无脸或重复帧也可暂停，开启则要求当前人脸和画面新鲜且已校准。按键需预览窗口有焦点，并非全局热键；新算法和 M 修复须重新真人验收。
+- 只移动主屏幕内光标，每轴速度上限 1000 像素/秒；没有自动点击、拖动或键盘注入。
+- 帧仅在本地内存处理，不保存、不上传；应用不联网下载模型。
+- 开发原型需要物理键盘，不宣称可供无法使用键盘的用户独立使用。
+
+诊断模式始终禁止移动，不显示、不保存图像：
+
+```powershell
+.venv\Scripts\python -m handsfree_os.app --headless --seconds 10
+.venv\Scripts\python -m unittest discover -s tests -v
+.venv\Scripts\python -m pip install build==1.2.2.post1 setuptools==80.9.0 wheel==0.45.1
+.venv\Scripts\python -m build --no-isolation
+```
+
+实际环境、测试与硬件限制见 [验证记录](docs/testing/HEAD_TRACKING_POC_RESULTS.md)。
