@@ -35,14 +35,20 @@ def parser():
     mode.add_argument('--dry-run', dest='dry_run', action='store_true', help='默认：停留触发只计数，不发送点击')
     mode.add_argument('--allow-real-clicks', dest='dry_run', action='store_false', help='明确允许D开启后的真实单次左键')
     p.set_defaults(dry_run=True)
+    p.add_argument('--allow-real-keyboard', action='store_true', help='明确允许虚拟键盘发送真实按键；默认 dry-run')
     p.add_argument('--global-hotkeys', action='store_true', help='兼容参数；非headless默认启用只读Ctrl+Alt+F12全局紧急暂停')
     p.add_argument('--cursor-hint', action=argparse.BooleanOptionalAction, default=True,
                    help='原生不抢焦点、点击穿透的光标旁停留提示')
     return p
 
 
-def handle_key(key, controller, pose=None, age=999.0, dwell=None):
+def handle_key(key, controller, pose=None, age=999.0, dwell=None, keyboard=None):
     """窗口按键只读取，不注入；M 关闭不依赖人脸，开启必须校准且新鲜。"""
+    if key in (ord('v'), ord('V')) and keyboard is not None:
+        if dwell is not None:
+            dwell.cancel('Keyboard visibility changed')
+        keyboard.toggle()
+        return False
     if dwell is not None:
         if key in (ord('d'), ord('D')):
             dwell.toggle()
@@ -121,7 +127,7 @@ def update_cursor_hint(hint, dwell, output, dry_run, emergency_paused, position,
         hint.hide()
 
 
-def dispatch_dwell(dwell, output, camera, cursor, controller, result, stamp, now, *, emergency_paused=False):
+def dispatch_dwell(dwell, output, camera, cursor, controller, result, stamp, now, *, emergency_paused=False, keyboard=None, keyboard_output=None, keyboard_target=None):
     """最终提交屏障；调用前必须再次处理按键，失败不重试点击。"""
     if not dwell.take_click_request():
         return False
@@ -138,6 +144,15 @@ def dispatch_dwell(dwell, output, camera, cursor, controller, result, stamp, now
         dwell.cancel('Final safety gate cancelled click')
         return False
     try:
+        if keyboard is not None and keyboard.visible:
+            from .virtual_keyboard import WIDTH, HEIGHT
+            x, y = position[0] - keyboard.origin[0], position[1] - keyboard.origin[1]
+            if 0 <= x < WIDTH and 0 <= y < HEIGHT:
+                key = keyboard.key_at(position)
+                if key is None:
+                    dwell.cancel('Empty keyboard area')
+                    return False
+                return keyboard_output.emit(key, expected_target=keyboard_target)
         emitted = output.emit(triggered=safe, enabled=dwell.enabled, safe=safe)
     except Exception as exc:
         dwell.cancel(f'Click locked: {exc}')
@@ -153,9 +168,11 @@ def main(argv=None):
     args = parser().parse_args(argv)
     if not math.isfinite(args.seconds) or args.seconds < 0 or args.camera < 0:
         parser().error("seconds 和 camera 必须为非负值，seconds 必须有限")
+    if args.headless and args.allow_real_keyboard:
+        parser().error('真实键盘输入必须使用可见界面')
     if args.headless and not args.dry_run:
         parser().error('真实点击必须使用可见界面，headless仅支持dry-run')
-    camera = tracker = emergency_pause = hint = None
+    camera = tracker = emergency_pause = hint = keyboard = keyboard_output = None
     controller = None
     dwell = None
     emergency_paused = False
@@ -184,6 +201,11 @@ def main(argv=None):
         from .click_windows import WindowsLeftClick
         cursor = Cursor()
         if not args.headless:
+            from .virtual_keyboard import VirtualKeyboard
+            from .keyboard_windows import WindowsKeyboardInput
+            keyboard = VirtualKeyboard()
+            keyboard_output = WindowsKeyboardInput(dry_run=not args.allow_real_keyboard)
+        if not args.headless:
             emergency_pause = GlobalEmergencyPause()
         click_adapter = None if args.dry_run else WindowsLeftClick()
         output = DwellClickOutput(dry_run=args.dry_run,
@@ -209,7 +231,7 @@ def main(argv=None):
             cv2.createTrackbar('Y offset DZ x0.1 deg', name, round(controller.vertical_offset_deadzone * 10), 150, lambda _: None)
             cv2.createTrackbar('Y motion start x0.1 deg/s', name, round(controller.vertical_motion_start_threshold * 10), 500, lambda _: None)
             cv2.createTrackbar('Y motion stop x0.1 deg/s', name, round(controller.vertical_motion_stop_threshold * 10), 500, lambda _: None)
-        print(f"LOCAL ONLY; M: mouse; D: dwell; C: calibrate; ESC: exit (window focus); "
+        print(f"LOCAL ONLY; M: mouse; D: dwell; C: calibrate; V: keyboard; ESC: exit (window focus); "
               f"Ctrl+Alt+F12: global emergency pause. Both start OFF. "
               f"Dwell mode: {'DRY-RUN' if args.dry_run else 'REAL LEFT CLICK'}", flush=True)
 
@@ -223,6 +245,7 @@ def main(argv=None):
                 return True
             return False
 
+        dwell_target = None
         last_stamp = -1.0
         last_result = TrackingResult(TrackingStatus.FACE_NOT_FOUND)
         started = time.monotonic()
@@ -232,7 +255,7 @@ def main(argv=None):
             key = poll_key(cv2) if not args.headless else -1
             stopped = controller.enabled and key in (ord('m'), ord('M'))
             if key == 27 or stopped:
-                if handle_key(key, controller, dwell=dwell):
+                if handle_key(key, controller, dwell=dwell, keyboard=keyboard):
                     break
                 key = -1
             camera.raise_if_failed()
@@ -260,7 +283,7 @@ def main(argv=None):
                 if not controller.enabled or state != TrackingStatus.TRACKING_OK:
                     dwell.cancel('Paused / cached tracking invalid')
                 if handle_key(key, controller, last_result.pose if state == TrackingStatus.TRACKING_OK else None,
-                              cached_age, dwell):
+                              cached_age, dwell, keyboard):
                     break
                 if emergency_paused and controller.enabled:
                     emergency_paused = False
@@ -279,11 +302,11 @@ def main(argv=None):
             if not controller.enabled or state != TrackingStatus.TRACKING_OK:
                 dwell.cancel('Paused / tracking invalid')
             key_pose = pose if state == TrackingStatus.TRACKING_OK else None
-            if handle_key(key, controller, key_pose, age, dwell):
+            if handle_key(key, controller, key_pose, age, dwell, keyboard):
                 break
             if not args.headless:
                 if handle_key(poll_key(cv2), controller, key_pose,
-                              time.monotonic() - last_stamp, dwell):
+                              time.monotonic() - last_stamp, dwell, keyboard):
                     break
                 if cv2.getWindowProperty(name, cv2.WND_PROP_VISIBLE) < 1:
                     break
@@ -304,20 +327,24 @@ def main(argv=None):
             camera.raise_if_failed()
             now = time.monotonic()
             position = cursor.position()
+            previous_anchor = dwell.anchor
             triggered = dwell.update(now, position,
                                      movement_enabled=(not emergency_paused and controller.enabled
                                                        and controller.neutral is not None),
                                      tracking_ok=controller.tracking_status == TrackingStatus.TRACKING_OK
                                      and result.status == TrackingStatus.TRACKING_OK and 0 <= now - last_stamp <= .25,
                                      camera_ok=True)
+            if dwell.anchor is not None and previous_anchor is None:
+                dwell_target = keyboard_output.foreground() if keyboard_output else None
             if triggered:
                 # 推理、移动及计时之后再检查一次暂停键、紧急暂停与当前指针，才允许提交。
                 if handle_key(poll_key(cv2), controller, key_pose,
-                              time.monotonic() - last_stamp, dwell):
+                              time.monotonic() - last_stamp, dwell, keyboard):
                     break
                 check_emergency_pause()
                 dispatch_dwell(dwell, output, camera, cursor, controller, result,
-                               last_stamp, time.monotonic(), emergency_paused=emergency_paused)
+                               last_stamp, time.monotonic(), emergency_paused=emergency_paused,
+                               keyboard=keyboard, keyboard_output=keyboard_output, keyboard_target=dwell_target)
             update_cursor_hint(hint, dwell, output, args.dry_run, emergency_paused, position, cursor.size())
             display = cv2.flip(frame, 1)
             h, w = display.shape[:2]
@@ -329,7 +356,7 @@ def main(argv=None):
                 else (f"CLICK LOCKED: {output.last_error}" if output.locked else result.detail)
             )
             lines = [
-                f"M: mouse {'ON' if controller.enabled else 'OFF'} | D: dwell | C: calibrate | ESC: exit",
+                f"M: mouse {'ON' if controller.enabled else 'OFF'} | D: dwell | C: calibrate | V: keyboard | ESC: exit",
                 f"Tracking: {controller.tracking_status.value}",
                 f"Yaw/Pitch: {pose.yaw:+.1f} / {pose.pitch:+.1f}" if pose else "Yaw/Pitch: --",
                 f"Neutral: {neutral.yaw:+.1f} / {neutral.pitch:+.1f}" if neutral else "Calibration required: look neutral, press C",
@@ -341,6 +368,8 @@ def main(argv=None):
                 f"{controller.motion_start_threshold:.1f}/{controller.motion_stop_threshold:.1f} deg/s",
                 f"Y gain {controller.vertical_sensitivity:.1f} | DZ {controller.vertical_offset_deadzone:.1f} deg | "
                 f"start/stop {controller.vertical_motion_start_threshold:.1f}/{controller.vertical_motion_stop_threshold:.1f}",
+                f"Keyboard: {'ON' if keyboard and keyboard.visible else 'OFF'} | {'REAL' if args.allow_real_keyboard else 'DRY'} | "
+                f"{keyboard_output.last_error if keyboard_output and keyboard_output.locked else 'ready'}",
                 status_line,
                 f"Dwell events: {output.count} | {dwell.reason} | Emergency: Ctrl+Alt+F12",
             ]
@@ -359,7 +388,7 @@ def main(argv=None):
             controller.freeze()
         if dwell:
             dwell.cancel('Program exit')
-        for resource in (camera, tracker, hint, emergency_pause):
+        for resource in (camera, tracker, hint, keyboard, emergency_pause):
             if resource:
                 try:
                     resource.close()
