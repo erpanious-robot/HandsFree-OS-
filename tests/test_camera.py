@@ -127,6 +127,8 @@ class ApplicationSafetyTests(unittest.TestCase):
                 stack.enter_context(patch('sys.platform', 'win32'))
                 for method in ('namedWindow', 'createTrackbar', 'destroyAllWindows'):
                     stack.enter_context(patch(f'cv2.{method}'))
+                stack.enter_context(patch('cv2.waitKey', return_value=-1))
+                stack.enter_context(patch('cv2.getWindowProperty', return_value=1))
                 stack.enter_context(patch('cv2.getTrackbarPos', side_effect=[35, 2, 120]))
                 stack.enter_context(patch('sys.stdout', new_callable=io.StringIO))
                 stack.enter_context(patch('sys.stderr', new_callable=io.StringIO))

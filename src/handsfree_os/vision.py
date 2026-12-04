@@ -1,5 +1,6 @@
 """官方 Tasks API 与 canonical face 变换矩阵姿态分解。"""
 from dataclasses import dataclass
+from pathlib import Path
 import math
 import numpy as np
 
@@ -39,7 +40,8 @@ class Tracker:
         self.last_ms = -1
         self.task = vision.FaceLandmarker.create_from_options(
             vision.FaceLandmarkerOptions(
-                base_options=python.BaseOptions(model_asset_path=str(model)),
+                # 以 Python 读取模型，绕过部分 Windows 原生库的中文路径限制。
+                base_options=python.BaseOptions(model_asset_buffer=Path(model).read_bytes()),
                 running_mode=vision.RunningMode.VIDEO,
                 num_faces=1,
                 min_face_detection_confidence=0.6,

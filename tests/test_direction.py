@@ -12,7 +12,9 @@ class DirectionTests(unittest.TestCase):
         controller = Controller()
         controller.calibrate(Pose(0, 0))
         controller.toggle()
-        return controller.step(pose, .01, .03, (500, 500), (1920, 1080),
+        controller.step(Pose(0, 0), .01, 1, (500, 500), (1920, 1080),
+                        args.invert_x, args.invert_y)
+        return controller.step(pose, .01, 1.1, (500, 500), (1920, 1080),
                                args.invert_x, args.invert_y)
 
     def test_default_horizontal_inversion_and_unchanged_vertical(self):

@@ -1,8 +1,8 @@
 # HandsFree OS 系统架构总览
 
 - 状态：Proposed（候选架构，待技术 PoC 验证）
-- 版本：0.2
-- 更新日期：2026-12-03
+- 版本：0.3
+- 更新日期：2026-12-04
 
 ## 1. 架构目标
 第一阶段验证：普通 Windows 电脑摄像头能够实时估计用户头部姿态，并将头部动作映射为鼠标光标移动。先建立最小可运行链路，再扩展点击、面部动作和虚拟键盘。
@@ -19,7 +19,7 @@
 |---|---|---|---|
 | Camera | 摄像头枚举、采集、错误处理 | OpenCV VideoCapture | 待 PoC |
 | Face Tracking | 人脸关键点与 3D landmarks | MediaPipe Face Landmarker Tasks | 待 PoC |
-| Head Pose | 估计头部 Yaw / Pitch，相对中立姿态计算偏移 | MediaPipe landmarks、几何姿态估计 | 待 PoC |
+| Head Pose | 估计头部 Yaw / Pitch，结合相邻有效帧时间计算角速度 | MediaPipe landmarks、几何姿态估计 | 待真人复验 |
 | Calibration | 记录用户中立姿态和控制范围 | Python、JSON | 待 PoC |
 | Cursor Mapping | 死区、灵敏度、平滑、屏幕坐标映射 | Python | 待 PoC |
 | Safety Gate | 控制启停、失脸冻结、边界限幅 | 状态机 | 待 PoC |
@@ -55,11 +55,14 @@
 `camera.py` 后台采集只保留最新帧；`vision.py` 使用官方 Tasks VIDEO 模式，单脸、0.6 置信阈值。
 由 canonical-to-observed face 变换矩阵经 SVD 去尺度后分解 Yaw/Pitch；不以脸部平移代替转头。
 姿态是通用模型下的近似，脸型、镜头畸变、遮挡和大角度影响精度，不是医学测量。
-`control.py` 按相对中立姿态产生速度，实施死区、指数时间平滑、速度限幅；`windows.py` 仅封装 GetCursorPos / SetCursorPos 并检查返回值。
-`app.py` 实施安全门：失脸、无效姿态、帧龄或处理间隔超过 250ms 时关闭控制且清除校准，须人工恢复。
+`control.py` 使用 Head Angular Velocity Control：omega=(当前角度-上一有效帧角度)/(当前采集时间戳-上一采集时间戳)，单位 deg/s。鼠标速度=omega×灵敏度（px/deg），保留 X 默认反转、Y 默认不反转；每轴限速 1000px/s，位置按速度乘帧间隔积分并保留亚像素余量、限制主屏边界。中立姿态仅用作校准状态和显示，不参与速度映射。
+每轴角速度启动阈值为 deadzone×1.5，停止阈值为 deadzone（默认 5deg/s）；停止时直接清零该轴滤波速度、迟滞状态和余量，平滑仅作用于运动阶段。反向运动清空旧方向滤波，避免反向拖尾。阈值尚待真人调优。
+`app.py` 在推理前处理无条件暂停/退出，在新结果后、移动前再处理排队按键。M 关闭不依赖人脸，开启要求新鲜有效人脸及校准；C 清除运动历史并关闭控制。暂停/恢复均重置上一帧姿态和时间，恢复首帧不移动。重复时间戳不重复推理或积分。
+失脸、无效姿态、帧龄超过 250ms、相邻有效帧间隔不在 1–250ms、时间倒退或角速度超过 300deg/s 时关闭控制且清除校准，须 C、M 人工恢复。`windows.py` 仍仅封装 GetCursorPos / SetCursorPos 并检查返回值。
 同步推理期间不发送移动；ESC 要等当前推理返回，驱动/推理卡死时需终端中断或结束进程，不能宣称硬实时停止。
 正常退出释放设备；驱动 read 永久阻塞时线程等待一秒后由进程退出回收资源。
 摄像头构造、驱动配置、取帧和释放均处理异常；失败会清空缓存并发布停止状态，线程结束信号用于识别意外退出。已获得的对象统一尝试释放，释放失败显式记录。构造内部或原生调用永久阻塞时无法由 Python 保证资源即时回收。
+新工作区包含中文路径，MediaPipe 0.10.21 原生路径读取失败；改用 Python Path.read_bytes 加载本地模型并传给官方 BaseOptions.model_asset_buffer，运行时不下载模型。
 
 ## 8. 参考资料
 
