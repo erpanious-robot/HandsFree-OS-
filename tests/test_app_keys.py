@@ -12,7 +12,7 @@ from handsfree_os.vision import Pose
 
 
 class AppKeyTests(unittest.TestCase):
-    def run_keys(self, keys, pose=Pose(2, 0), expect_enabled_at_escape=False):
+    def run_keys(self, keys, pose=Pose(3, 0), expect_enabled_at_escape=False):
         with ExitStack() as stack:
             stamp = time.monotonic()
             controller = Controller()
@@ -43,7 +43,8 @@ class AppKeyTests(unittest.TestCase):
             stack.enter_context(patch('cv2.waitKey', side_effect=wait_key))
             stack.enter_context(patch('cv2.getWindowProperty', return_value=1))
             stack.enter_context(patch('cv2.getTrackbarPos', side_effect=lambda n, _: {
-                'Sensitivity': 35, 'Stop deg/s': 5, 'Smooth ms': 120}[n]))
+                'Cursor sensitivity': 35, 'Offset DZ x0.1 deg': 20,
+                'Motion start x0.1 deg/s': 20, 'Motion stop x0.1 deg/s': 10, 'Smooth ms': 120}[n]))
             stack.enter_context(patch('sys.stdout', new_callable=io.StringIO))
             stderr = stack.enter_context(patch('sys.stderr', new_callable=io.StringIO))
             self.assertEqual(main(['--seconds', '1']), 0, stderr.getvalue())

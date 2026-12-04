@@ -12,8 +12,10 @@ def parser():
     p = argparse.ArgumentParser(description="HandsFree OS 本地头部追踪 PoC")
     p.add_argument("--model", type=Path, default=Path("models/face_landmarker.task"))
     p.add_argument("--camera", type=int, default=0)
-    p.add_argument("--sensitivity", type=float, default=35)
-    p.add_argument("--deadzone", type=float, default=5, help="角速度停止阈值（度/秒）；启动阈值为其1.5倍")
+    p.add_argument("--sensitivity", type=float, default=35, help="偏角速度增益（像素/秒/度）")
+    p.add_argument("--offset-deadzone", type=float, default=2, help="偏转角度死区（度）")
+    p.add_argument("--motion-start-threshold", type=float, default=2, help="运动启动阈值（度/秒）")
+    p.add_argument("--motion-stop-threshold", type=float, default=1, help="运动停止阈值（度/秒）")
     p.add_argument("--smoothing", type=float, default=0.12, help="平滑时间常数（秒）")
     p.add_argument("--invert-x", action=argparse.BooleanOptionalAction, default=True,
                    help="默认水平反转；--no-invert-x 恢复原方向")
@@ -39,6 +41,21 @@ def handle_key(key, controller, pose=None, age=999.0):
     return False
 
 
+def read_controls(cv2, name, controller):
+    sensitivity = max(1, cv2.getTrackbarPos("Cursor sensitivity", name))
+    offset = cv2.getTrackbarPos("Offset DZ x0.1 deg", name) / 10
+    start_ticks = cv2.getTrackbarPos("Motion start x0.1 deg/s", name)
+    start = max(.1, start_ticks / 10)
+    if start_ticks == 0:
+        cv2.setTrackbarPos("Motion start x0.1 deg/s", name, 1)
+    stop = cv2.getTrackbarPos("Motion stop x0.1 deg/s", name) / 10
+    if stop >= start:
+        stop = max(0, round(start - .1, 1))
+        cv2.setTrackbarPos("Motion stop x0.1 deg/s", name, round(stop * 10))
+    smoothing = max(.01, cv2.getTrackbarPos("Smooth ms", name) / 1000)
+    controller.configure(sensitivity, offset, smoothing, start, stop)
+
+
 def main(argv=None):
     args = parser().parse_args(argv)
     if not math.isfinite(args.seconds) or args.seconds < 0 or args.camera < 0:
@@ -51,7 +68,8 @@ def main(argv=None):
     try:
         if sys.platform != "win32":
             raise RuntimeError("需要 Windows x64")
-        controller = Controller(args.sensitivity, args.deadzone, args.smoothing)
+        controller = Controller(args.sensitivity, args.offset_deadzone, args.smoothing,
+                                args.motion_start_threshold, args.motion_stop_threshold)
         if not args.model.is_file():
             raise RuntimeError(f"缺少本地模型：{args.model}；参见 models/README.md")
         import cv2
@@ -65,8 +83,10 @@ def main(argv=None):
         name = "HandsFree OS PoC - LOCAL ONLY"
         if not args.headless:
             cv2.namedWindow(name)
-            cv2.createTrackbar("Sensitivity", name, int(args.sensitivity), 100, lambda _: None)
-            cv2.createTrackbar("Stop deg/s", name, int(args.deadzone), 50, lambda _: None)
+            cv2.createTrackbar("Cursor sensitivity", name, int(args.sensitivity), 100, lambda _: None)
+            cv2.createTrackbar("Offset DZ x0.1 deg", name, round(args.offset_deadzone * 10), 150, lambda _: None)
+            cv2.createTrackbar("Motion start x0.1 deg/s", name, round(args.motion_start_threshold * 10), 500, lambda _: None)
+            cv2.createTrackbar("Motion stop x0.1 deg/s", name, round(args.motion_stop_threshold * 10), 500, lambda _: None)
             cv2.createTrackbar("Smooth ms", name, int(args.smoothing * 1000), 1000, lambda _: None)
         print("LOCAL ONLY; M: mouse on/off; C: calibrate; ESC: exit. Mouse starts OFF.", flush=True)
         last_stamp = -1.0
@@ -105,9 +125,7 @@ def main(argv=None):
                 raise RuntimeError("摄像头 5 秒内未返回图像")
             camera.raise_if_failed()
             if not args.headless:
-                controller.sensitivity = max(1, cv2.getTrackbarPos("Sensitivity", name))
-                controller.deadzone = cv2.getTrackbarPos("Stop deg/s", name)
-                controller.smoothing = max(0.01, cv2.getTrackbarPos("Smooth ms", name) / 1000)
+                read_controls(cv2, name, controller)
             if pose is None or age > .25:
                 controller.freeze()
             if handle_key(key, controller, pose, age):
@@ -141,7 +159,9 @@ def main(argv=None):
                 f"Neutral: {neutral.yaw:+.1f} / {neutral.pitch:+.1f}" if neutral else "Calibration required: look neutral, press C",
                 f"FPS: {frames / max(.001, time.monotonic() - started):.1f} | frame age: {age*1000:.0f} ms",
                 "LOCAL MEMORY ONLY - NO CLICK / DRAG / KEY INJECTION",
-                f"Angular velocity | stop {controller.deadzone:.1f} deg/s; start {controller.deadzone*1.5:.1f}",
+                "Motion-Gated Head Offset Control",
+                f"Offset DZ {controller.offset_deadzone:.1f} deg | motion start/stop "
+                f"{controller.motion_start_threshold:.1f}/{controller.motion_stop_threshold:.1f} deg/s",
             ]
             for i, line in enumerate(lines):
                 cv2.putText(display, line, (8, 22 + i * 23), cv2.FONT_HERSHEY_SIMPLEX,

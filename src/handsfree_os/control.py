@@ -1,17 +1,29 @@
-"""帧时间戳驱动的头部角速度控制，不接触操作系统。"""
+"""Motion-Gated Head Offset Control：运动开门，偏角定速度。"""
 import math
 
 
 class Controller:
-    def __init__(self, sensitivity=35.0, deadzone=5.0, smoothing=0.12):
-        if not all(math.isfinite(v) for v in (sensitivity, deadzone, smoothing)):
-            raise ValueError("参数必须有限")
-        if not (1 <= sensitivity <= 100 and 0 <= deadzone <= 50 and .01 <= smoothing <= 1):
-            raise ValueError("控制参数超出范围")
-        self.sensitivity, self.deadzone, self.smoothing = sensitivity, deadzone, smoothing
+    def __init__(self, sensitivity=35.0, offset_deadzone=2.0, smoothing=0.12,
+                 motion_start_threshold=2.0, motion_stop_threshold=1.0):
+        self.configure(sensitivity, offset_deadzone, smoothing,
+                       motion_start_threshold, motion_stop_threshold)
         self.neutral = None
         self.enabled = False
         self.reset_motion()
+
+    def configure(self, sensitivity, offset_deadzone, smoothing, motion_start_threshold,
+                  motion_stop_threshold):
+        values = (sensitivity, offset_deadzone, smoothing, motion_start_threshold, motion_stop_threshold)
+        if not all(math.isfinite(v) for v in values):
+            raise ValueError("参数必须有限")
+        if not (1 <= sensitivity <= 100 and 0 <= offset_deadzone <= 15
+                and .01 <= smoothing <= 1
+                and 0 <= motion_stop_threshold < motion_start_threshold <= 50
+                and motion_start_threshold > 0):
+            raise ValueError("控制参数超出范围")
+        self.sensitivity, self.offset_deadzone, self.smoothing = sensitivity, offset_deadzone, smoothing
+        self.motion_start_threshold = motion_start_threshold
+        self.motion_stop_threshold = motion_stop_threshold
 
     def reset_motion(self):
         self.previous = None
@@ -68,16 +80,19 @@ class Controller:
             return None
         self.previous = (pose, timestamp)
         alpha = 1 - math.exp(-dt / self.smoothing)
+        offsets = (pose.yaw - self.neutral.yaw, pose.pitch - self.neutral.pitch)
         speeds, active, residual, target = [], [], [], []
-        for v, old_speed, moving, fraction, reverse, p, limit in zip(
-                velocity, self.filtered, self.active, self.remainder,
+        for v, offset, old_speed, moving, fraction, reverse, p, limit in zip(
+                velocity, offsets, self.filtered, self.active, self.remainder,
                 (invert_x, invert_y), position, size):
-            moving = abs(v) > (self.deadzone if moving else self.deadzone * 1.5)
-            if not moving:
+            moving = (abs(v) > self.motion_stop_threshold + 1e-9 if moving
+                      else abs(v) >= self.motion_start_threshold - 1e-9)
+            if not moving or abs(offset) <= self.offset_deadzone:
                 speed, fraction = 0.0, 0.0  # 硬停止：清空滤波速度与亚像素余量。
                 point = max(0, min(limit - 1, round(p)))
             else:
-                raw = max(-1000.0, min(1000.0, v * self.sensitivity * (-1 if reverse else 1)))
+                raw = math.copysign(self.sensitivity * (abs(offset) - self.offset_deadzone), offset)
+                raw = max(-1000.0, min(1000.0, raw * (-1 if reverse else 1)))
                 if old_speed * raw < 0:
                     old_speed, fraction = 0.0, 0.0
                 speed = old_speed + alpha * (raw - old_speed)
@@ -89,6 +104,6 @@ class Controller:
             residual.append(fraction)
             target.append(point)
         self.filtered, self.active, self.remainder = tuple(speeds), tuple(active), tuple(residual)
-        if not any(active) or tuple(target) == tuple(position):
+        if not any(speeds) or tuple(target) == tuple(position):
             return None
         return tuple(target)
