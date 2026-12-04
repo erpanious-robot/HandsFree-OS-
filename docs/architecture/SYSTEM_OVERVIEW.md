@@ -69,7 +69,14 @@
 摄像头构造、驱动配置、取帧和释放均处理异常；失败会清空缓存并发布停止状态，线程结束信号用于识别意外退出。已获得的对象统一尝试释放，释放失败显式记录。构造内部或原生调用永久阻塞时无法由 Python 保证资源即时回收。
 新工作区包含中文路径，MediaPipe 0.10.21 原生路径读取失败；改用 Python Path.read_bytes 加载本地模型并传给官方 BaseOptions.model_asset_buffer，运行时不下载模型。
 
-## 8. 参考资料
+## 8. Issue #6 (M1) 停留点击实现说明
+
+`dwell.py` 实现与操作系统完全解耦的纯停留点击状态机 `DwellClickController`（`OFF` / `WAITING_STABLE` / `COUNTING` / `CLICKED` / `WAITING_REARM` / `CANCELLED`）与输出门控 `DwellClickOutput`。默认关闭且默认 `dry_run=True`，参数默认停留 1.2s、稳定半径 10px、重武装距离 20px、最大采样间隔 0.25s；重复帧时间戳不累计时间，超间隔或失脸/暂停/摄像头异常立即取消，点击后保留 `click_anchor` 防重复锁直至移动离开至少 20px。
+`click_windows.py` 为 M1 唯一鼠标按钮适配层 `WindowsLeftClick`，仅构造 `INPUT_MOUSE` 发送单次左键 down/up，无右键、双击、拖动与键盘注入。异常分两级：`ClickConditionBlocked`（按住鼠标/修饰键、系统双击时间内、左右键交换）仅取消本次点击，不锁定也不退出程序；`ClickExecutionFailed`（`SendInput` 失败或部分成功）尝试补发左键释放，随后永久锁定点击输出并在 UI/stderr 报错。
+`desktop_feedback.py` 提供 `GlobalEmergencyPause`（基于 `GetAsyncKeyState` 边沿检测与防抖的只读 `Ctrl+Alt+F12` 全局紧急暂停，绝不使用 `RegisterHotKey` 拦截系统按键）与 `CursorHint`（`WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_LAYERED | WS_EX_TRANSPARENT` 不抢焦点、点击穿透提示窗）。
+`app.py` 保留原有 M0 控制算法与 `M`/`C`/`ESC` 窗口焦点键处理，新增 `D` 键切换停留点击、`dispatch_dwell` 二次安全门、重复帧 `CursorHint` 立即刷新及紧急暂停主动恢复机制。
+
+## 9. 参考资料
 
 - MediaPipe Python setup: https://developers.google.com/edge/mediapipe/solutions/setup_python
 - MediaPipe Face Landmarker: https://developers.google.com/edge/mediapipe/solutions/vision/face_landmarker

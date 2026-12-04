@@ -7,6 +7,7 @@ import time
 
 from .control import Controller
 from .tracking import TrackingResult, TrackingStatus, pose_status
+from .dwell import DwellConfig, DwellClickController, DwellClickOutput
 
 
 def parser():
@@ -27,11 +28,27 @@ def parser():
     p.add_argument("--invert-y", action="store_true")
     p.add_argument("--seconds", type=float, default=0, help="限时运行；0 为不限时")
     p.add_argument("--headless", action="store_true", help="无窗口诊断，始终禁止鼠标移动")
+    p.add_argument('--dwell-time', type=float, default=1.2)
+    p.add_argument('--cursor-stability-radius', type=float, default=10)
+    p.add_argument('--rearm-distance', type=float, default=20)
+    mode = p.add_mutually_exclusive_group()
+    mode.add_argument('--dry-run', dest='dry_run', action='store_true', help='默认：停留触发只计数，不发送点击')
+    mode.add_argument('--allow-real-clicks', dest='dry_run', action='store_false', help='明确允许D开启后的真实单次左键')
+    p.set_defaults(dry_run=True)
+    p.add_argument('--global-hotkeys', action='store_true', help='兼容参数；非headless默认启用只读Ctrl+Alt+F12全局紧急暂停')
+    p.add_argument('--cursor-hint', action=argparse.BooleanOptionalAction, default=True,
+                   help='原生不抢焦点、点击穿透的光标旁停留提示')
     return p
 
 
-def handle_key(key, controller, pose=None, age=999.0):
+def handle_key(key, controller, pose=None, age=999.0, dwell=None):
     """窗口按键只读取，不注入；M 关闭不依赖人脸，开启必须校准且新鲜。"""
+    if dwell is not None:
+        if key in (ord('d'), ord('D')):
+            dwell.toggle()
+            return False
+        if key in (27, ord('m'), ord('M'), ord('c'), ord('C')):
+            dwell.cancel('M / C / ESC')
     if key == 27:
         controller.pause()
         return True
@@ -85,12 +102,63 @@ def apply_tracking(controller, result, age):
     return status
 
 
+def poll_key(cv2):
+    """仅在 HandsFree OS 窗口激活时读取 M/D/C/ESC，绝不全局拦截键盘输入。"""
+    return cv2.waitKey(1) & 0xFF
+
+
+def update_cursor_hint(hint, dwell, output, dry_run, emergency_paused, position, size):
+    if not hint:
+        return
+    if emergency_paused:
+        hint.show('EMERGENCY PAUSE (M to resume)', position, size)
+    elif output.locked:
+        hint.show('CLICK LOCKED (API ERROR)', position, size)
+    elif dwell.enabled:
+        hint.show(f"{'DRY' if dry_run else 'REAL'} {dwell.state.value} "
+                  f"{dwell.remaining:.1f}s {dwell.progress:.0%}", position, size)
+    else:
+        hint.hide()
+
+
+def dispatch_dwell(dwell, output, camera, cursor, controller, result, stamp, now, *, emergency_paused=False):
+    """最终提交屏障；调用前必须再次处理按键，失败不重试点击。"""
+    if not dwell.take_click_request():
+        return False
+    camera.raise_if_failed()
+    position, size = cursor.position(), cursor.size()
+    safe = (not emergency_paused and not output.locked
+            and controller.enabled and controller.neutral is not None and dwell.enabled
+            and controller.tracking_status == TrackingStatus.TRACKING_OK
+            and result.status == TrackingStatus.TRACKING_OK and 0 <= now - stamp <= .25
+            and dwell.click_anchor is not None
+            and math.dist(position, dwell.click_anchor) <= dwell.config.cursor_stability_radius
+            and 0 <= position[0] < size[0] and 0 <= position[1] < size[1])
+    if not safe:
+        dwell.cancel('Final safety gate cancelled click')
+        return False
+    try:
+        emitted = output.emit(triggered=safe, enabled=dwell.enabled, safe=safe)
+    except Exception as exc:
+        dwell.cancel(f'Click locked: {exc}')
+        dwell.enabled = False
+        print(f'点击执行失败，已锁定点击输出：{exc}', file=sys.stderr, flush=True)
+        return False
+    if not emitted and output.last_error:
+        dwell.cancel(output.last_error)
+    return emitted
+
+
 def main(argv=None):
     args = parser().parse_args(argv)
     if not math.isfinite(args.seconds) or args.seconds < 0 or args.camera < 0:
         parser().error("seconds 和 camera 必须为非负值，seconds 必须有限")
-    camera = tracker = None
+    if args.headless and not args.dry_run:
+        parser().error('真实点击必须使用可见界面，headless仅支持dry-run')
+    camera = tracker = emergency_pause = hint = None
     controller = None
+    dwell = None
+    emergency_paused = False
     frames = faces = 0
     latency_sum = 0.0
     started = time.monotonic()
@@ -103,6 +171,8 @@ def main(argv=None):
                                 vertical_offset_deadzone=args.vertical_offset_deadzone,
                                 vertical_motion_start_threshold=args.vertical_motion_start_threshold,
                                 vertical_motion_stop_threshold=args.vertical_motion_stop_threshold)
+        dwell = DwellClickController(DwellConfig(args.dwell_time, args.cursor_stability_radius,
+                                               args.rearm_distance))
         if not args.model.is_file():
             raise RuntimeError(f"缺少本地模型：{args.model}；参见 models/README.md")
         import cv2
@@ -110,7 +180,21 @@ def main(argv=None):
         from .camera import Camera
         from .vision import Tracker
         from .windows import Cursor
+        from .desktop_feedback import GlobalEmergencyPause, CursorHint
+        from .click_windows import WindowsLeftClick
         cursor = Cursor()
+        if not args.headless:
+            emergency_pause = GlobalEmergencyPause()
+        click_adapter = None if args.dry_run else WindowsLeftClick()
+        output = DwellClickOutput(dry_run=args.dry_run,
+                                 left_click=click_adapter.click_left if click_adapter else None)
+        if args.cursor_hint and not args.headless:
+            try:
+                hint = CursorHint()
+            except Exception as exc:
+                if not args.dry_run:
+                    raise RuntimeError(f'真实点击模式无法显示光标提示：{exc}') from exc
+                print(f'光标提示不可用，dry-run使用预览倒计时：{exc}', file=sys.stderr)
         tracker = Tracker(args.model)
         camera = Camera(args.camera)
         name = "HandsFree OS PoC - LOCAL ONLY"
@@ -125,16 +209,30 @@ def main(argv=None):
             cv2.createTrackbar('Y offset DZ x0.1 deg', name, round(controller.vertical_offset_deadzone * 10), 150, lambda _: None)
             cv2.createTrackbar('Y motion start x0.1 deg/s', name, round(controller.vertical_motion_start_threshold * 10), 500, lambda _: None)
             cv2.createTrackbar('Y motion stop x0.1 deg/s', name, round(controller.vertical_motion_stop_threshold * 10), 500, lambda _: None)
-        print("LOCAL ONLY; M: mouse on/off; C: calibrate; ESC: exit. Mouse starts OFF.", flush=True)
+        print(f"LOCAL ONLY; M: mouse; D: dwell; C: calibrate; ESC: exit (window focus); "
+              f"Ctrl+Alt+F12: global emergency pause. Both start OFF. "
+              f"Dwell mode: {'DRY-RUN' if args.dry_run else 'REAL LEFT CLICK'}", flush=True)
+
+        def check_emergency_pause():
+            nonlocal emergency_paused
+            if emergency_pause and emergency_pause.poll():
+                emergency_paused = True
+                controller.pause()
+                dwell.cancel('EMERGENCY PAUSE (Ctrl+Alt+F12)')
+                dwell.enabled = False
+                return True
+            return False
+
         last_stamp = -1.0
         last_result = TrackingResult(TrackingStatus.FACE_NOT_FOUND)
         started = time.monotonic()
         while not args.seconds or time.monotonic() - started < args.seconds:
             now = time.monotonic()
-            key = cv2.waitKey(1) & 0xFF if not args.headless else -1
+            check_emergency_pause()
+            key = poll_key(cv2) if not args.headless else -1
             stopped = controller.enabled and key in (ord('m'), ord('M'))
             if key == 27 or stopped:
-                if handle_key(key, controller):
+                if handle_key(key, controller, dwell=dwell):
                     break
                 key = -1
             camera.raise_if_failed()
@@ -158,8 +256,18 @@ def main(argv=None):
                 # 可用新鲜的最近检测结果处理 C/M，但绝不重复积分。
                 cached_age = time.monotonic() - last_stamp
                 state = apply_tracking(controller, last_result, cached_age)
-                if handle_key(key, controller, last_result.pose if state == TrackingStatus.TRACKING_OK else None, cached_age):
+                dwell.cancel_if_unstable(cursor.position())
+                if not controller.enabled or state != TrackingStatus.TRACKING_OK:
+                    dwell.cancel('Paused / cached tracking invalid')
+                if handle_key(key, controller, last_result.pose if state == TrackingStatus.TRACKING_OK else None,
+                              cached_age, dwell):
                     break
+                if emergency_paused and controller.enabled:
+                    emergency_paused = False
+                check_emergency_pause()
+                if not args.headless:
+                    update_cursor_hint(hint, dwell, output, args.dry_run, emergency_paused,
+                                       cursor.position(), cursor.size())
                 time.sleep(0.002)
                 continue
             elif now - started > 5 and sample is None:
@@ -168,44 +276,73 @@ def main(argv=None):
             if not args.headless:
                 read_controls(cv2, name, controller)
             state = apply_tracking(controller, result, age)
+            if not controller.enabled or state != TrackingStatus.TRACKING_OK:
+                dwell.cancel('Paused / tracking invalid')
             key_pose = pose if state == TrackingStatus.TRACKING_OK else None
-            if handle_key(key, controller, key_pose, age):
+            if handle_key(key, controller, key_pose, age, dwell):
                 break
             if not args.headless:
-                if handle_key(cv2.waitKey(1) & 0xFF, controller, key_pose,
-                              time.monotonic() - last_stamp):
+                if handle_key(poll_key(cv2), controller, key_pose,
+                              time.monotonic() - last_stamp, dwell):
                     break
                 if cv2.getWindowProperty(name, cv2.WND_PROP_VISIBLE) < 1:
                     break
+            if emergency_paused and controller.enabled:
+                emergency_paused = False
+            check_emergency_pause()
             point = controller.step(pose, time.monotonic() - last_stamp, last_stamp, cursor.position(), cursor.size(),
                                     args.invert_x, args.invert_y, status=state)
-            if point is not None and not args.headless:
+            if point is not None and not args.headless and not emergency_paused:
                 # 帧龄和采集错误在发送前再次检查。
                 camera.raise_if_failed()
-                if time.monotonic() - last_stamp > 0.25:
+                if time.monotonic() - last_stamp > 0.25 or check_emergency_pause():
                     controller.freeze()
                 else:
                     cursor.move(point)
             if args.headless:
                 continue
+            camera.raise_if_failed()
+            now = time.monotonic()
+            position = cursor.position()
+            triggered = dwell.update(now, position,
+                                     movement_enabled=(not emergency_paused and controller.enabled
+                                                       and controller.neutral is not None),
+                                     tracking_ok=controller.tracking_status == TrackingStatus.TRACKING_OK
+                                     and result.status == TrackingStatus.TRACKING_OK and 0 <= now - last_stamp <= .25,
+                                     camera_ok=True)
+            if triggered:
+                # 推理、移动及计时之后再检查一次暂停键、紧急暂停与当前指针，才允许提交。
+                if handle_key(poll_key(cv2), controller, key_pose,
+                              time.monotonic() - last_stamp, dwell):
+                    break
+                check_emergency_pause()
+                dispatch_dwell(dwell, output, camera, cursor, controller, result,
+                               last_stamp, time.monotonic(), emergency_paused=emergency_paused)
+            update_cursor_hint(hint, dwell, output, args.dry_run, emergency_paused, position, cursor.size())
             display = cv2.flip(frame, 1)
             h, w = display.shape[:2]
             for lm in landmarks:
                 cv2.circle(display, (int((1 - lm.x) * w), int(lm.y * h)), 1, (0, 180, 0), -1)
             neutral = controller.neutral
+            status_line = (
+                "EMERGENCY PAUSE - Press M in window to resume" if emergency_paused
+                else (f"CLICK LOCKED: {output.last_error}" if output.locked else result.detail)
+            )
             lines = [
-                f"M: mouse {'ON' if controller.enabled else 'OFF'} | C: calibrate | ESC: exit",
+                f"M: mouse {'ON' if controller.enabled else 'OFF'} | D: dwell | C: calibrate | ESC: exit",
                 f"Tracking: {controller.tracking_status.value}",
                 f"Yaw/Pitch: {pose.yaw:+.1f} / {pose.pitch:+.1f}" if pose else "Yaw/Pitch: --",
                 f"Neutral: {neutral.yaw:+.1f} / {neutral.pitch:+.1f}" if neutral else "Calibration required: look neutral, press C",
                 f"FPS: {frames / max(.001, time.monotonic() - started):.1f} | frame age: {age*1000:.0f} ms",
-                "LOCAL MEMORY ONLY - NO CLICK / DRAG / KEY INJECTION",
+                f"Dwell {'ON' if dwell.enabled else 'OFF'} | {'DRY-RUN' if args.dry_run else 'REAL LEFT CLICK'} | "
+                f"{dwell.state.value} {dwell.elapsed:.1f}/{dwell.config.dwell_time:.1f}s {dwell.progress:.0%}",
                 "Motion-Gated Head Offset Control",
                 f"Offset DZ {controller.offset_deadzone:.1f} deg | motion start/stop "
                 f"{controller.motion_start_threshold:.1f}/{controller.motion_stop_threshold:.1f} deg/s",
                 f"Y gain {controller.vertical_sensitivity:.1f} | DZ {controller.vertical_offset_deadzone:.1f} deg | "
                 f"start/stop {controller.vertical_motion_start_threshold:.1f}/{controller.vertical_motion_stop_threshold:.1f}",
-                result.detail,
+                status_line,
+                f"Dwell events: {output.count} | {dwell.reason} | Emergency: Ctrl+Alt+F12",
             ]
             for i, line in enumerate(lines):
                 cv2.putText(display, line, (8, 22 + i * 23), cv2.FONT_HERSHEY_SIMPLEX,
@@ -220,7 +357,9 @@ def main(argv=None):
     finally:
         if controller:
             controller.freeze()
-        for resource in (camera, tracker):
+        if dwell:
+            dwell.cancel('Program exit')
+        for resource in (camera, tracker, hint, emergency_pause):
             if resource:
                 try:
                     resource.close()

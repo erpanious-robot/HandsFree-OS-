@@ -26,7 +26,12 @@ HandsFree OS 是面向部分上肢活动受限人士的 Windows 电脑辅助交�
 4. 死区、平滑和灵敏度调节
 5. 安全开关控制光标移动
 
-第一 PoC 只移动光标，不执行点击或键盘输入。
+**M1：停留点击（Dwell Click，Issue #6）**
+1. 独立停留状态机（默认关闭，停留 1.2s、稳定半径 10px、重武装距离 20px）
+2. 默认 Dry-run 模式；仅显式 `--allow-real-clicks` 允许单次左键点击
+3. 全局只读紧急暂停组合键 `Ctrl+Alt+F12`（不拦截系统按键）
+4. 不抢焦点、点击穿透的光标旁倒计时提示
+5. 不实现双击、右键、拖动与键盘注入
 
 ## 协作方式
 - 需求、任务与 Bug：GitHub Issues。
@@ -59,7 +64,9 @@ py -3.12 -m venv .venv
 .venv\Scripts\python -m handsfree_os.app --camera 0
 ```
 
-- 预览窗口有焦点时，**C** 校准中立姿态并关闭控制，**M** 开启/关闭鼠标，**ESC** 或关闭窗口退出；终端 Ctrl+C 也可停止。
+- 预览窗口有焦点时，**C** 校准中立姿态并关闭控制，**M** 开启/关闭鼠标并取消停留计时，**D** 开启/关闭停留点击，**ESC** 或关闭窗口退出；终端 Ctrl+C 也可停止。
+- 非 headless 模式下默认启用基于 `GetAsyncKeyState` 的全局只读紧急暂停组合键 **Ctrl+Alt+F12**（不拦截任何 Windows 键盘输入）；触发后立即停止鼠标移动、取消停留倒计时并禁止真实点击，需切回窗口主动按 **M** 恢复。
+- M1 停留点击默认关闭且默认启用 **Dry-run**（仅计数，不发送真实点击）；仅显式传入 `--allow-real-clicks` 且在可见界面下才允许单次左键点击。支持 `--dwell-time 1.2`、`--cursor-stability-radius 10`、`--rearm-distance 20` 及 `--cursor-hint` / `--no-cursor-hint`。点击后必须移动离开至少 20px 才能再次触发。
 - 启动默认关闭。自然正视摄像头按 C，再按 M。失脸或过期帧关闭控制并清除校准，恢复后需再次 C、M。
 - 当前采用第三版 **Motion-Gated Head Offset Control**：相邻有效帧角速度只判断是否运动；鼠标速度由相对中立姿态的角度偏移决定。运动且超出偏角死区才移动，保持偏头不动会停止。偏在左侧时，向左转及从左侧返回都继续向左移动，进入中立死区则停止；右侧同理。
 - 五个参数均可在界面独立调节：`Cursor sensitivity`（速度灵敏度，默认35像素/秒/度）、`Offset DZ x0.1 deg`（偏角死区，默认2度）、`Motion start x0.1 deg/s`（启动阈值，默认2deg/s）、`Motion stop x0.1 deg/s`（停止阈值，默认1deg/s）及 `Smooth ms`（平滑，默认120ms）。带 x0.1 的滑块整数需除以10；停止阈值必须低于启动阈值，界面会将超限值限制到启动阈值减0.1deg/s。

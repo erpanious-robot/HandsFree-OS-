@@ -120,6 +120,7 @@ class ApplicationSafetyTests(unittest.TestCase):
                 cursor.position.return_value = (100, 100)
                 cursor.size.return_value = (1920, 1080)
                 tracker.detect.return_value = TrackingResult(TrackingStatus.TRACKING_OK, Pose(20, 20))
+                stack.enter_context(patch('handsfree_os.desktop_feedback.CursorHint'))
                 stack.enter_context(patch('handsfree_os.app.Controller', return_value=controller))
                 stack.enter_context(patch('handsfree_os.camera.Camera', return_value=camera))
                 stack.enter_context(patch('handsfree_os.windows.Cursor', return_value=cursor))
