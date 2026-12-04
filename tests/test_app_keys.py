@@ -36,6 +36,7 @@ class AppKeyTests(unittest.TestCase):
                         self.assertEqual(controller.neutral, neutral_at_escape)
                 return key
 
+            stack.enter_context(patch('handsfree_os.desktop_feedback.CursorHint'))
             stack.enter_context(patch('handsfree_os.app.Controller', return_value=controller))
             stack.enter_context(patch('handsfree_os.camera.Camera', return_value=camera))
             stack.enter_context(patch('handsfree_os.vision.Tracker', return_value=tracker))
