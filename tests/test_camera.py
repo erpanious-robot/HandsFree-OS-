@@ -12,6 +12,7 @@ from handsfree_os.app import main
 from handsfree_os.camera import Camera
 from handsfree_os.control import Controller
 from handsfree_os.vision import Pose
+from handsfree_os.tracking import TrackingResult, TrackingStatus
 
 
 class CameraFailureTests(unittest.TestCase):
@@ -118,7 +119,7 @@ class ApplicationSafetyTests(unittest.TestCase):
                     else RuntimeError('摄像头初始化失败'))
                 cursor.position.return_value = (100, 100)
                 cursor.size.return_value = (1920, 1080)
-                tracker.detect.return_value = (Pose(20, 20), [])
+                tracker.detect.return_value = TrackingResult(TrackingStatus.TRACKING_OK, Pose(20, 20))
                 stack.enter_context(patch('handsfree_os.app.Controller', return_value=controller))
                 stack.enter_context(patch('handsfree_os.camera.Camera', return_value=camera))
                 stack.enter_context(patch('handsfree_os.windows.Cursor', return_value=cursor))
@@ -129,7 +130,7 @@ class ApplicationSafetyTests(unittest.TestCase):
                     stack.enter_context(patch(f'cv2.{method}'))
                 stack.enter_context(patch('cv2.waitKey', return_value=-1))
                 stack.enter_context(patch('cv2.getWindowProperty', return_value=1))
-                stack.enter_context(patch('cv2.getTrackbarPos', side_effect=[35, 20, 20, 10, 120]))
+                stack.enter_context(patch('cv2.getTrackbarPos', side_effect=[35, 20, 20, 10, 120, 455, 15, 15, 8]))
                 stack.enter_context(patch('sys.stdout', new_callable=io.StringIO))
                 stack.enter_context(patch('sys.stderr', new_callable=io.StringIO))
                 self.assertEqual(main(['--seconds', '1']), 1)

@@ -1,14 +1,16 @@
 """官方 Tasks API 与 canonical face 变换矩阵姿态分解。"""
-from dataclasses import dataclass
 from pathlib import Path
 import math
 import numpy as np
 
 
-@dataclass(frozen=True)
-class Pose:
-    yaw: float
-    pitch: float
+from .tracking import Pose, TrackingResult, TrackingStatus, pose_status
+
+
+class PoseOutOfRange(ValueError):
+    def __init__(self, pose):
+        super().__init__('姿态超出支持范围')
+        self.pose = pose
 
 
 def estimate_pose(matrix) -> Pose:
@@ -19,16 +21,19 @@ def estimate_pose(matrix) -> Pose:
         raise ValueError("不是仿射人脸变换")
     # 去除模型尺度；平移不影响头部旋转。拒绝退化/镜像矩阵。
     u, singular, vt = np.linalg.svd(m[:3, :3])
-    if min(singular) < 1e-6 or max(singular) / min(singular) > 1.2:
+    if not np.isfinite(singular).all() or min(singular) < 1e-6 or max(singular) / min(singular) > 1.2:
         raise ValueError("退化的人脸变换")
     r = u @ vt
     if np.linalg.det(r) < 0:
         raise ValueError("反射矩阵不是头部旋转")
     yaw = math.degrees(math.atan2(-r[2, 0], math.hypot(r[0, 0], r[1, 0])))
     pitch = math.degrees(math.atan2(r[2, 1], r[2, 2]))
-    if abs(yaw) > 55 or abs(pitch) > 55:
-        raise ValueError("姿态超出 PoC 控制范围")
-    return Pose(yaw, pitch)
+    pose = Pose(yaw, pitch)
+    if pose_status(pose) == TrackingStatus.POSE_OUT_OF_RANGE:
+        raise PoseOutOfRange(pose)
+    if pose_status(pose) == TrackingStatus.POSE_INVALID:
+        raise ValueError('无效的姿态分解')
+    return pose
 
 
 class Tracker:
@@ -56,19 +61,30 @@ class Tracker:
         result = self.task.detect_for_video(
             self.mp.Image(image_format=self.mp.ImageFormat.SRGB, data=rgb), self.last_ms
         )
+        return self.classify(result)
+
+    @staticmethod
+    def classify(result):
+        if not result.face_landmarks:
+            return TrackingResult(TrackingStatus.FACE_NOT_FOUND, detail='No face detected')
         if len(result.face_landmarks) != 1 or not result.facial_transformation_matrixes:
-            return None, []
+            return TrackingResult(TrackingStatus.POSE_INVALID, detail='Missing or ambiguous face geometry')
         landmarks = result.face_landmarks[0]
         if len(landmarks) != 478:
-            return None, []
+            return TrackingResult(TrackingStatus.POSE_INVALID, detail='Invalid landmark count')
         if any(not math.isfinite(v) for p in landmarks for v in (p.x, p.y, p.z)):
-            return None, []
+            return TrackingResult(TrackingStatus.POSE_INVALID, detail='Non-finite landmarks')
         if any(not (0 <= p.x <= 1 and 0 <= p.y <= 1) for p in landmarks):
-            return None, []
+            return TrackingResult(TrackingStatus.POSE_INVALID, detail='Face landmarks outside image')
         try:
-            return estimate_pose(result.facial_transformation_matrixes[0]), landmarks
-        except ValueError:
-            return None, landmarks
+            pose = estimate_pose(result.facial_transformation_matrixes[0])
+            return TrackingResult(TrackingStatus.TRACKING_OK, pose, landmarks)
+        except PoseOutOfRange as exc:
+            return TrackingResult(TrackingStatus.POSE_OUT_OF_RANGE, exc.pose, landmarks,
+                                  'Supported: yaw +/-55, pitch +/-70 deg')
+        except (TypeError, ValueError, np.linalg.LinAlgError):
+            return TrackingResult(TrackingStatus.POSE_INVALID, landmarks=landmarks,
+                                  detail='Invalid face transformation')
 
     def close(self):
         self.task.close()

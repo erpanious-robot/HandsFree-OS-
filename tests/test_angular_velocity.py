@@ -171,7 +171,10 @@ class AngularVelocityTests(unittest.TestCase):
                 c = self.ready()
                 self.assertIsNone(self.step(c, pose, timestamp, age=age))
                 self.assertFalse(c.enabled)
-                self.assertIsNone(c.neutral)
+                if pose == Pose(60, 0):
+                    self.assertEqual(c.neutral, Pose(0, 0))  # 超限仅暂停，异常数据仍清校准。
+                else:
+                    self.assertIsNone(c.neutral)
                 self.assertEqual(c.filtered, (0, 0))
 
     def test_parameter_validation(self):

@@ -42,9 +42,9 @@ class AdapterTests(unittest.TestCase):
         tracker = Tracker('models/face_landmarker.task')
         try:
             for stamp in (1, 1, 2):
-                pose, points = tracker.detect(np.zeros((480, 640, 3), dtype=np.uint8), stamp)
-                self.assertIsNone(pose)
-                self.assertEqual(points, [])
+                result = tracker.detect(np.zeros((480, 640, 3), dtype=np.uint8), stamp)
+                self.assertIsNone(result.pose)
+                self.assertEqual(result.landmarks, [])
             self.assertEqual(tracker.last_ms, 2000)
         finally:
             tracker.close()

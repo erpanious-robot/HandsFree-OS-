@@ -134,7 +134,8 @@ class HybridParameterTests(unittest.TestCase):
     def test_all_five_controls_update_independently(self):
         ui = MagicMock()
         settings = {'Cursor sensitivity': 42, 'Offset DZ x0.1 deg': 15,
-                    'Motion start x0.1 deg/s': 30, 'Motion stop x0.1 deg/s': 5, 'Smooth ms': 400}
+                    'Motion start x0.1 deg/s': 30, 'Motion stop x0.1 deg/s': 5, 'Smooth ms': 400, 'Y sensitivity x0.1': 455, 'Y offset DZ x0.1 deg': 15,
+                    'Y motion start x0.1 deg/s': 15, 'Y motion stop x0.1 deg/s': 8}
         ui.getTrackbarPos.side_effect = lambda name, _: settings[name]
         c = Controller()
         read_controls(ui, 'test', c)
@@ -143,7 +144,7 @@ class HybridParameterTests(unittest.TestCase):
 
     def test_ui_preserves_valid_threshold_order(self):
         ui = MagicMock()
-        ui.getTrackbarPos.side_effect = [35, 20, 10, 20, 120]
+        ui.getTrackbarPos.side_effect = [35, 20, 10, 20, 120, 455, 15, 15, 8]
         c = Controller()
         read_controls(ui, 'test', c)
         self.assertEqual(c.motion_start_threshold, 1)

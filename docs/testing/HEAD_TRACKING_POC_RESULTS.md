@@ -2,7 +2,23 @@
 
 记录日期：2026-12-04（Asia/Shanghai）。用户已完成真人四方向测试，剩余交互和安全验收未完成；Issue #4 保持开放，PR 为 Draft。
 
-## 最新：第三版 Motion-Gated Head Offset Control
+## 最新：第四版垂直轴与姿态范围
+
+- 本轮目标来自用户报告的垂直不灵敏及大仰头/低头易丢校准；不把该报告当作第四版已通过真人测试。
+- 保留第三版Motion-Gated Head Offset Control和X参数。Y默认增益45.5（初始X35×1.3）、偏角死区1.5度、启动/停止1.5/0.8deg/s，四个独立GUI滑块及CLI参数，平滑共用。
+- tracking.py为姿态范围唯一来源，Yaw±55、Pitch±70度；Tracker、Controller一致。TRACKING_OK正常；POSE_OUT_OF_RANGE在可靠几何超限时暂停并保neutral；FACE_NOT_FOUND及POSE_INVALID立即冻结清neutral。旧帧也按无效处理，不开启真实失脸恢复宽限。
+- 回正后只恢复追踪，不自动开鼠标；按M可恢复，无需C，首帧仅建基线。无效姿态时C不写入错误基准。若MediaPipe真正未检出脸，仍必须C、M。
+- Rz*Ry*Rx合成矩阵覆盖Pitch±10/±30/±55/±65/±70、组合Yaw、±90/±180域外分支，检查连续性。保留退化/镜像/出画面关键点/置信阈值校验；300deg/s异常跳变归为POSE_INVALID，不因扩范围而放松可靠性。
+- 本轮没有启动真实摄像头或鼠标，没有保存/上传帧。没有新的真人FPS、灵敏度、极端姿态检测率或停止延迟结论。
+- 79项自动化测试全部通过，无skip，含真实模型空白帧推理；原59个测试方法全部保留（AST核对）。pip check、compileall、git diff --check和Windows --help通过，wheel与sdist构建成功，归档含状态模块/新测试、不含模型或图像。camera.py及依赖清单无变化。
+
+### 第四版待真人验收
+
+1. C、M后做小幅/慢速仰头与低头，对比Y灵敏度和1.5度死区是否合适；保持偏头静止检查是否漂移，独立调整四个Y滑块并复核X手感未变。
+2. 在舒适范围内逐渐抬头/低头，观察Yaw/Pitch及具体状态，不要求强行达到70度。若POSE_OUT_OF_RANGE，应保持原neutral，回正后手动M恢复且不跳动。
+3. 若显示FACE_NOT_FOUND或POSE_INVALID，确认光标停止并须C、M，不能将真实丢脸当成可恢复超限。复核遮挡、拔线、M暂停、ESC、边界和摄像头释放。
+
+## 历史：第三版 Motion-Gated Head Offset Control
 
 用户本轮明确反馈的真人证据：第一版灵敏、容易远移，但保持偏头会持续移动；第二版能停住，但慢速、小幅转头易被过滤、移动困难。这些是前两版的用户反馈，不是第三版自动化或真人验收通过的结论。
 
