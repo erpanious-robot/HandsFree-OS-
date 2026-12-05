@@ -46,6 +46,7 @@ class WindowsLeftClick:
         self.last_click = None
         self.locked = False
         self.last_error = ''
+        self.last_send_result = None
 
     @staticmethod
     def event(flag):
@@ -55,6 +56,7 @@ class WindowsLeftClick:
         return value
 
     def click_left(self):
+        self.last_send_result = None
         if self.locked:
             raise ClickExecutionFailed(f'点击输出已锁定：{self.last_error or "存在未解除的发送失败"}')
         if self.api.GetSystemMetrics(23):
@@ -67,6 +69,7 @@ class WindowsLeftClick:
             raise ClickConditionBlocked('仍在系统双击时间内；取消本次点击')
         events = (Input * 2)(self.event(0x0002), self.event(0x0004))
         sent = self.api.SendInput(2, events, ctypes.sizeof(Input))
+        self.last_send_result = sent
         if sent != 2:
             self.locked = True
             if sent == 1:
