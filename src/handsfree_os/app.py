@@ -127,6 +127,11 @@ def update_cursor_hint(hint, dwell, output, dry_run, emergency_paused, position,
         hint.hide()
 
 
+def select_virtual_key(keyboard_output, key, expected_target):
+    """Shared input path for physical and dwell selections."""
+    return keyboard_output.emit(key, expected_target=expected_target)
+
+
 def dispatch_dwell(dwell, output, camera, cursor, controller, result, stamp, now, *, emergency_paused=False, keyboard=None, keyboard_output=None, keyboard_target=None):
     """最终提交屏障；调用前必须再次处理按键，失败不重试点击。"""
     if not dwell.take_click_request():
@@ -152,7 +157,7 @@ def dispatch_dwell(dwell, output, camera, cursor, controller, result, stamp, now
                 if key is None:
                     dwell.cancel('Empty keyboard area')
                     return False
-                return keyboard_output.emit(key, expected_target=keyboard_target)
+                return select_virtual_key(keyboard_output, key, keyboard_target)
         emitted = output.emit(triggered=safe, enabled=dwell.enabled, safe=safe)
     except Exception as exc:
         dwell.cancel(f'Click locked: {exc}')
@@ -259,6 +264,17 @@ def main(argv=None):
                     break
                 key = -1
             camera.raise_if_failed()
+            if keyboard:
+                for selected, target in keyboard.take_clicks():
+                    if emergency_paused or check_emergency_pause():
+                        continue
+                    try:
+                        select_virtual_key(keyboard_output, selected, target)
+                    except Exception as exc:
+                        dwell.cancel(f'Keyboard locked: {exc}')
+                        dwell.enabled = False
+                        print(f'键盘输出失败，已锁定：{exc}', file=sys.stderr, flush=True)
+                        break
             sample = camera.read()
             pose, landmarks = None, []
             result = TrackingResult(TrackingStatus.POSE_INVALID, detail='Waiting for fresh frame')
